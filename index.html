@@ -1,0 +1,537 @@
+<!DOCTYPE html>
+<html lang="bn">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no" />
+  <title>BTC 5 EMA Pro Scanner & Chart</title>
+  <script src="https://unpkg.com/lightweight-charts@4.1.1/dist/lightweight-charts.standalone.production.js"></script>
+  <style>
+    :root {
+      --bg: #0b0e14;
+      --card: #151a24;
+      --border: #252d3d;
+      --text: #e6edf3;
+      --muted: #8b949e;
+      --green: #00c853;
+      --red: #ff3d57;
+      --blue: #2979ff;
+      --yellow: #ffd600;
+    }
+    * { box-sizing: border-box; margin: 0; padding: 0; font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif; }
+    body { background: var(--bg); color: var(--text); padding-bottom: 24px; }
+
+    /* Header */
+    .header {
+      display: flex; justify-content: space-between; align-items: center;
+      padding: 12px 16px; background: var(--card); border-bottom: 1px solid var(--border);
+      position: sticky; top: 0; z-index: 50;
+    }
+    .brand { display: flex; align-items: center; gap: 8px; }
+    .brand h1 { font-size: 16px; font-weight: 700; color: #fff; }
+    .live-dot { width: 8px; height: 8px; border-radius: 50%; background: var(--green); box-shadow: 0 0 8px var(--green); animation: pulse 1.5s infinite; }
+    @keyframes pulse { 0%, 100% { opacity: 1; } 50% { opacity: 0.3; } }
+
+    .price-box { text-align: right; }
+    .btc-price { font-size: 16px; font-weight: 700; color: var(--yellow); }
+    .sub-label { font-size: 11px; color: var(--muted); }
+
+    /* Controls */
+    .controls {
+      display: flex; gap: 8px; padding: 10px 14px; overflow-x: auto;
+      background: #0f131b; border-bottom: 1px solid var(--border);
+    }
+    .btn {
+      padding: 8px 12px; border-radius: 8px; border: 1px solid var(--border);
+      background: var(--card); color: var(--text); font-size: 12px; font-weight: 600;
+      cursor: pointer; white-space: nowrap; transition: 0.2s;
+    }
+    .btn.active-sell { background: rgba(255, 61, 87, 0.18); border-color: var(--red); color: #ff6b81; }
+    .btn.active-buy { background: rgba(0, 200, 83, 0.18); border-color: var(--green); color: #69f0ae; }
+    .btn-icon { margin-left: auto; background: #1e2533; }
+
+    /* Chart Container */
+    #chart-wrapper { position: relative; width: 100%; height: 390px; background: var(--bg); border-bottom: 1px solid var(--border); }
+    #chart { width: 100%; height: 100%; }
+    .chart-legend {
+      position: absolute; top: 8px; left: 10px; z-index: 10;
+      background: rgba(11, 14, 20, 0.8); padding: 4px 8px; border-radius: 6px;
+      font-size: 11px; color: var(--muted); pointer-events: none;
+    }
+
+    /* Status & Signal Cards */
+    .container { padding: 12px 14px; display: flex; flex-direction: column; gap: 12px; }
+    .card {
+      background: var(--card); border: 1px solid var(--border); border-radius: 12px; padding: 14px;
+    }
+    .card-header { display: flex; justify-content: space-between; align-items: center; margin-bottom: 10px; }
+    .card-title { font-size: 13px; font-weight: 700; color: var(--muted); text-transform: uppercase; letter-spacing: 0.5px; }
+    .badge { padding: 3px 8px; border-radius: 6px; font-size: 11px; font-weight: 700; }
+    .badge-sell { background: rgba(255,61,87,0.2); color: var(--red); }
+    .badge-buy { background: rgba(0,200,83,0.2); color: var(--green); }
+    .badge-wait { background: rgba(255,214,0,0.15); color: var(--yellow); }
+    .badge-high { background: #2979ff; color: #fff; }
+
+    .levels-grid { display: grid; grid-template-columns: repeat(2, 1fr); gap: 8px; margin-top: 8px; }
+    .level-item { background: #0f131b; padding: 9px 10px; border-radius: 8px; border: 1px solid var(--border); }
+    .level-item span { display: block; font-size: 11px; color: var(--muted); }
+    .level-item strong { font-size: 14px; margin-top: 2px; display: block; }
+
+    /* Daily Risk Guard (Maven 2K Rule) */
+    .risk-bar { display: flex; justify-content: space-between; align-items: center; }
+    .sl-dots { display: flex; gap: 6px; align-items: center; }
+    .sl-dot { width: 14px; height: 14px; border-radius: 50%; border: 2px solid var(--red); }
+    .sl-dot.hit { background: var(--red); }
+
+    /* Modal */
+    .modal {
+      display: none; position: fixed; inset: 0; background: rgba(0,0,0,0.75);
+      z-index: 100; align-items: center; justify-content: center; padding: 16px;
+    }
+    .modal.open { display: flex; }
+    .modal-box {
+      background: var(--card); border: 1px solid var(--border); border-radius: 14px;
+      width: 100%; max-width: 400px; padding: 18px;
+    }
+    .modal-box h2 { font-size: 16px; margin-bottom: 12px; }
+    .input-group { margin-bottom: 12px; }
+    .input-group label { display: block; font-size: 12px; color: var(--muted); margin-bottom: 4px; }
+    .input-group input {
+      width: 100%; padding: 10px; border-radius: 8px; border: 1px solid var(--border);
+      background: #0b0e14; color: #fff; font-size: 13px;
+    }
+    .modal-actions { display: flex; gap: 8px; justify-content: flex-end; margin-top: 14px; }
+  </style>
+</head>
+<body>
+
+  <!-- Top Bar -->
+  <div class="header">
+    <div class="brand">
+      <div class="live-dot"></div>
+      <div>
+        <h1>BTCUSDT • 5 EMA Pro</h1>
+        <div class="sub-label" id="tf-subtitle">5m Short Mode (Subasish Pani Rules)</div>
+      </div>
+    </div>
+    <div class="price-box">
+      <div class="btc-price" id="live-price">Loading...</div>
+      <div class="sub-label" id="ema-val">5 EMA: --</div>
+    </div>
+  </div>
+
+  <!-- Mode Switcher -->
+  <div class="controls">
+    <button class="btn active-sell" id="btn-5m" onclick="switchMode('5m')">📉 5m Short Setup</button>
+    <button class="btn" id="btn-15m" onclick="switchMode('15m')">📈 15m Long Setup</button>
+    <button class="btn" onclick="testAlert()">🔔 Test Alert</button>
+    <button class="btn btn-icon" onclick="openSettings()">⚙️ Telegram / Alert</button>
+  </div>
+
+  <!-- Live Chart -->
+  <div id="chart-wrapper">
+    <div class="chart-legend" id="chart-legend">5 EMA (Yellow) | Alert Candle Marked</div>
+    <div id="chart"></div>
+  </div>
+
+  <!-- Signal & Risk Panels -->
+  <div class="container">
+    <!-- Active Setup Card -->
+    <div class="card">
+      <div class="card-header">
+        <span class="card-title">Live 5 EMA Setup Status</span>
+        <span class="badge badge-wait" id="setup-badge">SCANNING...</span>
+      </div>
+      <div id="setup-desc" style="font-size: 13px; line-height: 1.5; color: #c9d1d9;">
+        ৫ ইএমএ-র বাইরে ক্যান্ডেল ক্লোজ হওয়ার জন্য অপেক্ষা করা হচ্ছে...
+      </div>
+      <div style="margin-top: 8px;" id="conviction-box"></div>
+
+      <div class="levels-grid" id="levels-grid" style="display:none;">
+        <div class="level-item" style="border-left: 3px solid var(--blue);">
+          <span>ENTRY PRICE</span>
+          <strong id="lvl-entry" style="color: #64b5f6;">--</strong>
+        </div>
+        <div class="level-item" style="border-left: 3px solid var(--red);">
+          <span>STOP LOSS (SL)</span>
+          <strong id="lvl-sl" style="color: var(--red);">--</strong>
+        </div>
+        <div class="level-item" style="border-left: 3px solid var(--green);">
+          <span>TP 1 (1:1.5 RR)</span>
+          <strong id="lvl-tp1" style="color: #69f0ae;">--</strong>
+        </div>
+        <div class="level-item" style="border-left: 3px solid #00e676;">
+          <span>TP 2 (1:3 Min Target)</span>
+          <strong id="lvl-tp2" style="color: #00e676;">--</strong>
+        </div>
+      </div>
+    </div>
+
+    <!-- Daily SL Rule Card -->
+    <div class="card">
+      <div class="risk-bar">
+        <div>
+          <div class="card-title">Daily SL Guard (Max 2 SL Rule)</div>
+          <div style="font-size: 12px; color: var(--muted); margin-top: 3px;" id="sl-status-text">আজকের SL হিট: 0 / 2 (ট্রেডিং চালু আছে)</div>
+        </div>
+        <div class="sl-dots">
+          <div class="sl-dot" id="dot-1"></div>
+          <div class="sl-dot" id="dot-2"></div>
+          <button class="btn" style="padding: 5px 8px; font-size: 11px;" onclick="recordSL()">+1 SL</button>
+          <button class="btn" style="padding: 5px 8px; font-size: 11px;" onclick="resetSL()">Reset</button>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <!-- Settings Modal -->
+  <div class="modal" id="settings-modal">
+    <div class="modal-box">
+      <h2>⚙️ Telegram ও Notification সেটিংস</h2>
+      <p style="font-size: 11px; color: var(--muted); margin-bottom: 10px; line-height: 1.4;">
+        ফোনে সরাসরি টেলিগ্রাম মেসেজ পেতে <b>@BotFather</b> থেকে Bot Token এবং <b>@userinfobot</b> থেকে Chat ID দিন।
+      </p>
+      <div class="input-group">
+        <label>Telegram Bot Token</label>
+        <input type="text" id="tg-token" placeholder="123456789:ABCdefGHIjklMNOpqr..." />
+      </div>
+      <div class="input-group">
+        <label>Telegram Chat ID</label>
+        <input type="text" id="tg-chatid" placeholder="987654321" />
+      </div>
+      <div class="modal-actions">
+        <button class="btn" onclick="closeSettings()">বন্ধ করুন</button>
+        <button class="btn active-buy" onclick="saveSettings()">সেভ করুন</button>
+      </div>
+    </div>
+  </div>
+
+<script>
+  let currentInterval = '5m';
+  let chart, candleSeries, emaSeries;
+  let priceLines = [];
+  let ws = null;
+  let candles = [];
+  let lastAlertKey = '';
+
+  // Initialize Chart
+  function initChart() {
+    const chartEl = document.getElementById('chart');
+    chart = LightweightCharts.createChart(chartEl, {
+      layout: { background: { color: '#0b0e14' }, textColor: '#8b949e' },
+      grid: { vertLines: { color: '#161b26' }, horzLines: { color: '#161b26' } },
+      crosshair: { mode: LightweightCharts.CrosshairMode.Normal },
+      rightPriceScale: { borderColor: '#252d3d' },
+      timeScale: { borderColor: '#252d3d', timeVisible: true, secondsVisible: false }
+    });
+
+    candleSeries = chart.addCandlestickSeries({
+      upColor: '#00c853', downColor: '#ff3d57',
+      borderUpColor: '#00c853', borderDownColor: '#ff3d57',
+      wickUpColor: '#00c853', wickDownColor: '#ff3d57'
+    });
+
+    emaSeries = chart.addLineSeries({
+      color: '#ffd600', lineWidth: 2, title: '5 EMA'
+    });
+
+    window.addEventListener('resize', () => {
+      chart.applyOptions({ width: chartEl.clientWidth });
+    });
+  }
+
+  // Calculate 5 EMA
+  function calculateEMA(data, period = 5) {
+    const k = 2 / (period + 1);
+    let emaArray = [];
+    let ema = data[0].close;
+    for (let i = 0; i < data.length; i++) {
+      if (i === 0) {
+        ema = data[i].close;
+      } else {
+        ema = data[i].close * k + ema * (1 - k);
+      }
+      emaArray.push({ time: data[i].time, value: ema });
+    }
+    return emaArray;
+  }
+
+  // Clear previous Entry/SL/TP lines
+  function clearPriceLines() {
+    priceLines.forEach(line => candleSeries.removePriceLine(line));
+    priceLines = [];
+  }
+
+  function addLevelLine(price, color, title, style = LightweightCharts.LineStyle.Solid) {
+    const line = candleSeries.createPriceLine({
+      price: price,
+      color: color,
+      lineWidth: 2,
+      lineStyle: style,
+      axisLabelVisible: true,
+      title: title,
+    });
+    priceLines.push(line);
+  }
+
+  // Evaluate Subasish Pani 5 EMA Rules + Modified Filters (Gap / Range Shift)
+  function evaluate5EMAStrategy() {
+    if (candles.length < 25) return;
+    const emaData = calculateEMA(candles, 5);
+    emaSeries.setData(emaData);
+
+    const latestEMA = emaData[emaData.length - 1].value;
+    document.getElementById('ema-val').innerText = `5 EMA: $${latestEMA.toFixed(1)}`;
+
+    // Check closed candles (up to second-to-last candle, as last candle is forming)
+    const markers = [];
+    let activeAlert = null;
+
+    for (let i = 10; i < candles.length - 1; i++) {
+      const c = candles[i];
+      const e = emaData[i].value;
+
+      if (currentInterval === '5m') {
+        // SHORT RULE: Candle closes completely ABOVE 5 EMA (Low > 5 EMA)
+        if (c.low > e && c.close > e) {
+          activeAlert = { index: i, candle: c, ema: e, side: 'SELL' };
+          markers.push({
+            time: c.time, position: 'aboveBar', color: '#ff3d57',
+            shape: 'arrowDown', text: 'Alert'
+          });
+        } else if (activeAlert && c.low < activeAlert.candle.low) {
+          // Triggered earlier, reset if broken long ago
+          if (i < candles.length - 4) activeAlert = null;
+        }
+      } else {
+        // LONG RULE (15m): Candle closes completely BELOW 5 EMA (High < 5 EMA)
+        if (c.high < e && c.close < e) {
+          activeAlert = { index: i, candle: c, ema: e, side: 'BUY' };
+          markers.push({
+            time: c.time, position: 'belowBar', color: '#00c853',
+            shape: 'arrowUp', text: 'Alert'
+          });
+        } else if (activeAlert && c.high > activeAlert.candle.high) {
+          if (i < candles.length - 4) activeAlert = null;
+        }
+      }
+    }
+
+    candleSeries.setMarkers(markers);
+    clearPriceLines();
+
+    const currentCandle = candles[candles.length - 1];
+    const badgeEl = document.getElementById('setup-badge');
+    const descEl = document.getElementById('setup-desc');
+    const gridEl = document.getElementById('levels-grid');
+    const convBox = document.getElementById('conviction-box');
+
+    if (!activeAlert) {
+      badgeEl.className = 'badge badge-wait';
+      badgeEl.innerText = 'NO SETUP';
+      descEl.innerText = currentInterval === '5m'
+        ? '৫ মিনিট চার্টে কোনো ক্যান্ডেল এখনো ৫ ইএমএ-র সম্পূর্ণ উপরে ক্লোজ দেয়নি।'
+        : '১৫ মিনিট চার্টে কোনো ক্যান্ডেল এখনো ৫ ইএমএ-র সম্পূর্ণ নিচে ক্লোজ দেয়নি।';
+      gridEl.style.display = 'none';
+      convBox.innerHTML = '';
+      return;
+    }
+
+    // Modified Video 2 Check: Unfilled Gap (FVG) or Range Shift (Structure Break)
+    const idx = activeAlert.index;
+    let hasGap = false;
+    let hasRangeShift = false;
+    if (idx >= 3) {
+      const c1 = candles[idx - 2], c3 = candles[idx];
+      if (activeAlert.side === 'SELL' && c3.low > c1.high) hasGap = true;
+      if (activeAlert.side === 'BUY' && c3.high < c1.low) hasGap = true;
+
+      const prevSwingLow = Math.min(...candles.slice(idx - 8, idx - 2).map(x => x.low));
+      const prevSwingHigh = Math.max(...candles.slice(idx - 8, idx - 2).map(x => x.high));
+      if (activeAlert.side === 'SELL' && c3.close < prevSwingHigh) hasRangeShift = true;
+      if (activeAlert.side === 'BUY' && c3.close > prevSwingLow) hasRangeShift = true;
+    }
+
+    const isHighConviction = hasGap || hasRangeShift;
+    convBox.innerHTML = isHighConviction
+      ? `<span class="badge badge-high">🔥 HIGH CONVICTION (${hasGap ? 'Gap/FVG' : 'Range Shift'} Aligned — Full Lot)</span>`
+      : `<span class="badge badge-wait">⚖️ STANDARD SETUP (Reduced Lot Size Recommended)</span>`;
+
+    // Calculate Entry, SL, TP1 (1:1.5), TP2 (1:3)
+    const ac = activeAlert.candle;
+    let entry, sl, tp1, tp2, triggered = false;
+
+    if (activeAlert.side === 'SELL') {
+      entry = ac.low;
+      sl = ac.high;
+      const risk = Math.max(sl - entry, 15); // Minimum buffer if candle is tiny
+      sl = entry + risk;
+      tp1 = entry - (risk * 1.5);
+      tp2 = entry - (risk * 3.0);
+      triggered = currentCandle.low <= entry;
+    } else {
+      entry = ac.high;
+      sl = ac.low;
+      const risk = Math.max(entry - sl, 25);
+      sl = entry - risk;
+      tp1 = entry + (risk * 1.5);
+      tp2 = entry + (risk * 3.0);
+      triggered = currentCandle.high >= entry;
+    }
+
+    // Draw Lines on Chart
+    addLevelLine(entry, '#2979ff', 'ENTRY', LightweightCharts.LineStyle.Dashed);
+    addLevelLine(sl, '#ff3d57', 'SL', LightweightCharts.LineStyle.Solid);
+    addLevelLine(tp1, '#69f0ae', 'TP1 (1:1.5)', LightweightCharts.LineStyle.Dotted);
+    addLevelLine(tp2, '#00e676', 'TP2 (1:3)', LightweightCharts.LineStyle.Solid);
+
+    gridEl.style.display = 'grid';
+    document.getElementById('lvl-entry').innerText = `$${entry.toFixed(1)}`;
+    document.getElementById('lvl-sl').innerText = `$${sl.toFixed(1)}`;
+    document.getElementById('lvl-tp1').innerText = `$${tp1.toFixed(1)}`;
+    document.getElementById('lvl-tp2').innerText = `$${tp2.toFixed(1)}`;
+
+    if (triggered) {
+      badgeEl.className = activeAlert.side === 'SELL' ? 'badge badge-sell' : 'badge badge-buy';
+      badgeEl.innerText = `🚨 ${activeAlert.side} TRIGGERED!`;
+      descEl.innerHTML = `<b>অ্যালার্ট ক্যান্ডেল ব্রেক করেছে!</b> এখন <b>${activeAlert.side}</b> এন্ট্রি অ্যাক্টিভ।`;
+
+      const uniqueKey = `${currentInterval}_${activeAlert.side}_${ac.time}`;
+      if (lastAlertKey !== uniqueKey) {
+        lastAlertKey = uniqueKey;
+        triggerNotification(activeAlert.side, entry, sl, tp1, tp2, isHighConviction);
+      }
+    } else {
+      badgeEl.className = 'badge badge-wait';
+      badgeEl.innerText = `⏳ ALERT READY (${activeAlert.side})`;
+      descEl.innerHTML = `অ্যালার্ট ক্যান্ডেল তৈরি হয়েছে। প্রাইস <b>$${entry.toFixed(1)}</b> ব্রেক করলেই ট্রেড অ্যাক্টিভ হবে।`;
+    }
+  }
+
+  // Load Historical Candles & Connect Live WebSocket
+  async function loadData(interval) {
+    if (ws) ws.close();
+    const res = await fetch(`https://api.binance.com/api/v3/klines?symbol=BTCUSDT&interval=${interval}&limit=100`);
+    const raw = await res.json();
+    candles = raw.map(d => ({
+      time: Math.floor(d[0] / 1000) + 19800, // IST Offset
+      open: parseFloat(d[1]),
+      high: parseFloat(d[2]),
+      low: parseFloat(d[3]),
+      close: parseFloat(d[4])
+    }));
+    candleSeries.setData(candles);
+    evaluate5EMAStrategy();
+
+    // Real-time Binance Stream
+    ws = new WebSocket(`wss://stream.binance.com:9443/ws/btcusdt@kline_${interval}`);
+    ws.onmessage = (event) => {
+      const msg = JSON.parse(event.data);
+      const k = msg.k;
+      const liveCandle = {
+        time: Math.floor(k.t / 1000) + 19800,
+        open: parseFloat(k.o),
+        high: parseFloat(k.h),
+        low: parseFloat(k.l),
+        close: parseFloat(k.c)
+      };
+
+      document.getElementById('live-price').innerText = `$${liveCandle.close.toFixed(1)}`;
+
+      if (candles[candles.length - 1].time === liveCandle.time) {
+        candles[candles.length - 1] = liveCandle;
+      } else {
+        candles.push(liveCandle);
+      }
+      candleSeries.update(liveCandle);
+      evaluate5EMAStrategy();
+    };
+  }
+
+  function switchMode(tf) {
+    currentInterval = tf;
+    document.getElementById('btn-5m').className = tf === '5m' ? 'btn active-sell' : 'btn';
+    document.getElementById('btn-15m').className = tf === '15m' ? 'btn active-buy' : 'btn';
+    document.getElementById('tf-subtitle').innerText = tf === '5m'
+      ? '5m Short Mode (Subasish Pani Rules)'
+      : '15m Long Mode (Subasish Pani Rules)';
+    loadData(tf);
+  }
+
+  // Sound + Browser Notification + Telegram Alert
+  function playAlarm() {
+    try {
+      const ctx = new (window.AudioContext || window.webkitAudioContext)();
+      const osc = ctx.createOscillator();
+      const gain = ctx.createGain();
+      osc.type = 'triangle';
+      osc.frequency.setValueAtTime(880, ctx.currentTime);
+      osc.connect(gain);
+      gain.connect(ctx.destination);
+      osc.start();
+      osc.stop(ctx.currentTime + 0.4);
+    } catch (e) {}
+  }
+
+  async function triggerNotification(side, entry, sl, tp1, tp2, highConv) {
+    playAlarm();
+    const msg = `🚨 BTCUSDT 5 EMA ${side} SETUP (${currentInterval})\n` +
+                `Conviction: ${highConv ? 'HIGH (Full Lot)' : 'Standard (Low Lot)'}\n` +
+                `Entry: $${entry.toFixed(1)}\nSL: $${sl.toFixed(1)}\nTP1: $${tp1.toFixed(1)}\nTP2: $${tp2.toFixed(1)}`;
+
+    if ("Notification" in window && Notification.permission === "granted") {
+      new Notification(`BTC ${side} Alert!`, { body: msg });
+    }
+
+    const token = localStorage.getItem('tg_token');
+    const chatId = localStorage.getItem('tg_chatid');
+    if (token && chatId) {
+      fetch(`https://api.telegram.org/bot${token}/sendMessage`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ chat_id: chatId, text: msg })
+      }).catch(() => {});
+    }
+  }
+
+  function testAlert() {
+    if ("Notification" in window) Notification.requestPermission();
+    triggerNotification('SELL (TEST)', 95000, 95150, 94775, 94550, true);
+    alert("টেস্ট অ্যালার্ট ও সাউন্ড পাঠানো হয়েছে! টেলিগ্রাম সেট করা থাকলে মেসেজ চলে গেছে।");
+  }
+
+  // Daily 2-SL Rule Tracker
+  let slCount = parseInt(localStorage.getItem('daily_sl') || '0');
+  function updateSLUI() {
+    document.getElementById('dot-1').className = slCount >= 1 ? 'sl-dot hit' : 'sl-dot';
+    document.getElementById('dot-2').className = slCount >= 2 ? 'sl-dot hit' : 'sl-dot';
+    document.getElementById('sl-status-text').innerText = slCount >= 2
+      ? '🛑 আজকের ২টি SL পূর্ণ হয়েছে! আজ আর ট্রেড নেবে না।'
+      : `আজকের SL হিট: ${slCount} / 2 (ট্রেডিং চালু আছে)`;
+  }
+  function recordSL() { if (slCount < 2) { slCount++; localStorage.setItem('daily_sl', slCount); updateSLUI(); } }
+  function resetSL() { slCount = 0; localStorage.setItem('daily_sl', 0); updateSLUI(); }
+
+  // Settings Modal
+  function openSettings() {
+    document.getElementById('tg-token').value = localStorage.getItem('tg_token') || '';
+    document.getElementById('tg-chatid').value = localStorage.getItem('tg_chatid') || '';
+    document.getElementById('settings-modal').classList.add('open');
+  }
+  function closeSettings() { document.getElementById('settings-modal').classList.remove('open'); }
+  function saveSettings() {
+    localStorage.setItem('tg_token', document.getElementById('tg-token').value.trim());
+    localStorage.setItem('tg-chatid', document.getElementById('tg-chatid').value.trim());
+    closeSettings();
+    alert("টেলিগ্রাম সেটিংস সেভ হয়েছে!");
+  }
+
+  // Boot
+  if ("Notification" in window && Notification.permission !== "granted") {
+    Notification.requestPermission();
+  }
+  initChart();
+  updateSLUI();
+  loadData('5m');
+</script>
+</body>
+</html>
