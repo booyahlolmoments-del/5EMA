@@ -1,0 +1,804 @@
+<!DOCTYPE html>
+<html lang="bn">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no" />
+  <title>Gold & BTC • 5 EMA Pro Scanner</title>
+  <script src="https://unpkg.com/lightweight-charts@4.1.1/dist/lightweight-charts.standalone.production.js"></script>
+  <script src="https://s3.tradingview.com/tv.js"></script>
+  <style>
+    :root {
+      --bg: #0b0e14;
+      --card: #151a24;
+      --border: #252d3d;
+      --text: #e6edf3;
+      --muted: #8b949e;
+      --green: #00c853;
+      --red: #ff3d57;
+      --blue: #2979ff;
+      --yellow: #ffd600;
+      --gold: #f5b700;
+    }
+    * { box-sizing: border-box; margin: 0; padding: 0; font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif; }
+    body { background: var(--bg); color: var(--text); padding-bottom: 28px; }
+
+    /* Header */
+    .header {
+      display: flex; justify-content: space-between; align-items: center;
+      padding: 12px 16px; background: var(--card); border-bottom: 1px solid var(--border);
+      position: sticky; top: 0; z-index: 50;
+    }
+    .brand { display: flex; align-items: center; gap: 8px; }
+    .brand h1 { font-size: 16px; font-weight: 700; color: #fff; }
+    .live-dot { width: 8px; height: 8px; border-radius: 50%; background: var(--green); box-shadow: 0 0 8px var(--green); animation: pulse 1.5s infinite; }
+    @keyframes pulse { 0%, 100% { opacity: 1; } 50% { opacity: 0.3; } }
+
+    .price-box { text-align: right; }
+    .live-price { font-size: 16px; font-weight: 700; color: var(--yellow); }
+    .sub-label { font-size: 11px; color: var(--muted); }
+
+    /* Asset Bar */
+    .asset-bar {
+      display: flex; gap: 8px; padding: 8px 14px;
+      background: #0d1118; border-bottom: 1px solid var(--border);
+    }
+    .asset-btn {
+      flex: 1; padding: 8px 10px; border-radius: 8px; border: 1px solid var(--border);
+      background: var(--card); color: var(--muted); font-size: 12px; font-weight: 700;
+      cursor: pointer; transition: 0.2s;
+    }
+    .asset-btn.active-gold { background: rgba(245, 183, 0, 0.16); border-color: var(--gold); color: var(--gold); }
+    .asset-btn.active-btc { background: rgba(41, 121, 255, 0.18); border-color: var(--blue); color: #64b5f6; }
+
+    /* Controls */
+    .controls {
+      display: flex; gap: 8px; padding: 10px 14px; overflow-x: auto;
+      background: #0f131b; border-bottom: 1px solid var(--border);
+    }
+    .btn {
+      padding: 8px 12px; border-radius: 8px; border: 1px solid var(--border);
+      background: var(--card); color: var(--text); font-size: 12px; font-weight: 600;
+      cursor: pointer; white-space: nowrap; transition: 0.2s;
+    }
+    .btn.active-sell { background: rgba(255, 61, 87, 0.18); border-color: var(--red); color: #ff6b81; }
+    .btn.active-buy { background: rgba(0, 200, 83, 0.18); border-color: var(--green); color: #69f0ae; }
+    .btn.active-tv { background: rgba(41, 121, 255, 0.22); border-color: var(--blue); color: #82b1ff; }
+    .btn-icon { margin-left: auto; background: #1e2533; }
+
+    /* Chart Container */
+    #chart-wrapper { position: relative; width: 100%; height: 390px; background: var(--bg); border-bottom: 1px solid var(--border); }
+    #chart { width: 100%; height: 100%; }
+    #tv-wrapper { display: none; width: 100%; height: 420px; background: var(--bg); border-bottom: 1px solid var(--border); }
+    #tv-chart { width: 100%; height: 100%; }
+    .chart-legend {
+      position: absolute; top: 8px; left: 10px; z-index: 10;
+      background: rgba(11, 14, 20, 0.85); padding: 4px 8px; border-radius: 6px;
+      font-size: 11px; color: var(--muted); pointer-events: none;
+    }
+
+    /* Status & Signal Cards */
+    .container { padding: 12px 14px; display: flex; flex-direction: column; gap: 12px; }
+    .card {
+      background: var(--card); border: 1px solid var(--border); border-radius: 12px; padding: 14px;
+    }
+    .card-header { display: flex; justify-content: space-between; align-items: center; margin-bottom: 10px; gap: 8px; }
+    .card-title { font-size: 13px; font-weight: 700; color: var(--muted); text-transform: uppercase; letter-spacing: 0.5px; }
+    .badge { padding: 3px 8px; border-radius: 6px; font-size: 11px; font-weight: 700; white-space: nowrap; }
+    .badge-sell { background: rgba(255,61,87,0.2); color: var(--red); }
+    .badge-buy { background: rgba(0,200,83,0.2); color: var(--green); }
+    .badge-wait { background: rgba(255,214,0,0.15); color: var(--yellow); }
+    .badge-high { background: #2979ff; color: #fff; }
+
+    .levels-grid { display: grid; grid-template-columns: repeat(2, 1fr); gap: 8px; margin-top: 10px; }
+    .level-item { background: #0f131b; padding: 9px 10px; border-radius: 8px; border: 1px solid var(--border); }
+    .level-item span { display: block; font-size: 11px; color: var(--muted); }
+    .level-item strong { font-size: 14px; margin-top: 2px; display: block; }
+
+    /* Background Watcher Pill */
+    .bg-status {
+      font-size: 11px; color: var(--muted); display: flex; justify-content: space-between;
+      align-items: center; padding: 8px 12px; background: #10151f; border-radius: 8px; border: 1px solid var(--border);
+    }
+
+    /* Daily Risk Guard */
+    .risk-bar { display: flex; justify-content: space-between; align-items: center; gap: 8px; }
+    .sl-dots { display: flex; gap: 6px; align-items: center; }
+    .sl-dot { width: 14px; height: 14px; border-radius: 50%; border: 2px solid var(--red); }
+    .sl-dot.hit { background: var(--red); }
+
+    /* Modal */
+    .modal {
+      display: none; position: fixed; inset: 0; background: rgba(0,0,0,0.75);
+      z-index: 100; align-items: center; justify-content: center; padding: 16px;
+    }
+    .modal.open { display: flex; }
+    .modal-box {
+      background: var(--card); border: 1px solid var(--border); border-radius: 14px;
+      width: 100%; max-width: 400px; padding: 18px;
+    }
+    .modal-box h2 { font-size: 16px; margin-bottom: 12px; }
+    .input-group { margin-bottom: 12px; }
+    .input-group label { display: block; font-size: 12px; color: var(--muted); margin-bottom: 4px; }
+    .input-group input {
+      width: 100%; padding: 10px; border-radius: 8px; border: 1px solid var(--border);
+      background: #0b0e14; color: #fff; font-size: 13px;
+    }
+    .modal-actions { display: flex; gap: 8px; justify-content: flex-end; margin-top: 14px; }
+  </style>
+</head>
+<body>
+
+  <!-- Top Bar -->
+  <div class="header">
+    <div class="brand">
+      <div class="live-dot"></div>
+      <div>
+        <h1 id="header-title">GOLD (XAU) • 5 EMA Pro</h1>
+        <div class="sub-label" id="tf-subtitle">5m Short Mode (Subasish Pani Rules)</div>
+      </div>
+    </div>
+    <div class="price-box">
+      <div class="live-price" id="live-price">Loading...</div>
+      <div class="sub-label" id="ema-val">5 EMA: --</div>
+    </div>
+  </div>
+
+  <!-- Asset Switcher -->
+  <div class="asset-bar">
+    <button class="asset-btn active-gold" id="asset-gold" onclick="switchAsset('GOLD')">🥇 GOLD (XAUUSD)</button>
+    <button class="asset-btn" id="asset-btc" onclick="switchAsset('BTC')">₿ BTCUSDT</button>
+  </div>
+
+  <!-- Mode Switcher -->
+  <div class="controls">
+    <button class="btn active-sell" id="btn-5m" onclick="switchMode('5m')">📉 5m Short</button>
+    <button class="btn" id="btn-15m" onclick="switchMode('15m')">📈 15m Long</button>
+    <button class="btn" id="btn-tv" onclick="toggleTVChart()">📺 TV Spot</button>
+    <button class="btn" id="btn-test" onclick="testAlert()">🔔 Test</button>
+    <button class="btn btn-icon" onclick="openSettings()">⚙️ Telegram</button>
+  </div>
+
+  <!-- Scanner Live Chart -->
+  <div id="chart-wrapper">
+    <div class="chart-legend" id="chart-legend">GOLD (PAXG Live) • 5 EMA (Yellow)</div>
+    <div id="chart"></div>
+  </div>
+
+  <!-- TradingView Official Spot Chart -->
+  <div id="tv-wrapper">
+    <div id="tv-chart"></div>
+  </div>
+
+  <!-- Signal & Risk Panels -->
+  <div class="container">
+    <!-- Dual Timeframe Watcher Status -->
+    <div class="bg-status">
+      <span id="bg-watch-text">📡 অটো স্ক্যানার: 5m Short + 15m Long চালু আছে</span>
+      <span id="last-sync" style="color: var(--green);">LIVE</span>
+    </div>
+
+    <!-- Active Setup Card -->
+    <div class="card">
+      <div class="card-header">
+        <span class="card-title">Live 5 EMA Setup Status</span>
+        <span class="badge badge-wait" id="setup-badge">SCANNING...</span>
+      </div>
+      <div id="setup-desc" style="font-size: 13px; line-height: 1.5; color: #c9d1d9;">
+        ৫ ইএমএ-র বাইরে ক্যান্ডেল ক্লোজ হওয়ার জন্য অপেক্ষা করা হচ্ছে...
+      </div>
+      <div style="margin-top: 8px;" id="conviction-box"></div>
+
+      <div class="levels-grid" id="levels-grid" style="display:none;">
+        <div class="level-item" style="border-left: 3px solid var(--blue);">
+          <span>ENTRY PRICE</span>
+          <strong id="lvl-entry" style="color: #64b5f6;">--</strong>
+        </div>
+        <div class="level-item" style="border-left: 3px solid var(--red);">
+          <span>STOP LOSS (SL)</span>
+          <strong id="lvl-sl" style="color: var(--red);">--</strong>
+        </div>
+        <div class="level-item" style="border-left: 3px solid var(--green);">
+          <span>TP 1 (1:1.5 RR)</span>
+          <strong id="lvl-tp1" style="color: #69f0ae;">--</strong>
+        </div>
+        <div class="level-item" style="border-left: 3px solid #00e676;">
+          <span>TP 2 (1:3 Min Target)</span>
+          <strong id="lvl-tp2" style="color: #00e676;">--</strong>
+        </div>
+      </div>
+    </div>
+
+    <!-- Daily SL Rule Card -->
+    <div class="card">
+      <div class="risk-bar">
+        <div>
+          <div class="card-title">Daily SL Guard (Max 2 SL Rule)</div>
+          <div style="font-size: 12px; color: var(--muted); margin-top: 3px;" id="sl-status-text">আজকের SL হিট: 0 / 2 (ট্রেডিং চালু আছে)</div>
+        </div>
+        <div class="sl-dots">
+          <div class="sl-dot" id="dot-1"></div>
+          <div class="sl-dot" id="dot-2"></div>
+          <button class="btn" style="padding: 5px 8px; font-size: 11px;" onclick="recordSL()">+1 SL</button>
+          <button class="btn" style="padding: 5px 8px; font-size: 11px;" onclick="resetSL()">Reset</button>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <!-- Settings Modal -->
+  <div class="modal" id="settings-modal">
+    <div class="modal-box">
+      <h2>⚙️ Telegram ও Notification সেটিংস</h2>
+      <p style="font-size: 11px; color: var(--muted); margin-bottom: 10px; line-height: 1.4;">
+        ফোনে সরাসরি টেলিগ্রাম মেসেজ পেতে <b>@BotFather</b> থেকে Bot Token এবং <b>@userinfobot</b> থেকে Chat ID দিন।
+      </p>
+      <div class="input-group">
+        <label>Telegram Bot Token</label>
+        <input type="text" id="tg-token" placeholder="123456789:ABCdefGHIjklMNOpqr..." />
+      </div>
+      <div class="input-group">
+        <label>Telegram Chat ID</label>
+        <input type="text" id="tg-chatid" placeholder="987654321" />
+      </div>
+      <div class="modal-actions">
+        <button class="btn" onclick="closeSettings()">বন্ধ করুন</button>
+        <button class="btn active-buy" onclick="saveSettings()">সেভ করুন</button>
+      </div>
+    </div>
+  </div>
+
+<script>
+  const ASSETS = {
+    GOLD: {
+      name: 'GOLD (XAU)',
+      binanceSymbol: 'PAXGUSDT',
+      tvSymbol: 'OANDA:XAUUSD',
+      decimals: 2,
+      minRisk5m: 1.5,
+      minRisk15m: 2.5
+    },
+    BTC: {
+      name: 'BTCUSDT',
+      binanceSymbol: 'BTCUSDT',
+      tvSymbol: 'BINANCE:BTCUSDT',
+      decimals: 1,
+      minRisk5m: 15,
+      minRisk15m: 25
+    }
+  };
+
+  let currentAsset = 'GOLD';
+  let currentInterval = '5m';
+  let isTVMode = false;
+  let chart, candleSeries, emaSeries;
+  let priceLines = [];
+  let ws = null;
+  let candles = [];
+  const sentAlerts = new Set();
+
+  const STORAGE_TOKEN_KEY = 'tg_token';
+  const STORAGE_CHATID_KEY = 'tg_chatid';
+  const STORAGE_SL_KEY = 'daily_sl_tracker';
+
+  function fmt(val) {
+    return Number(val).toFixed(ASSETS[currentAsset].decimals);
+  }
+
+  // Initialize Lightweight Chart
+  function initChart() {
+    const chartEl = document.getElementById('chart');
+    chart = LightweightCharts.createChart(chartEl, {
+      layout: { background: { color: '#0b0e14' }, textColor: '#8b949e' },
+      grid: { vertLines: { color: '#161b26' }, horzLines: { color: '#161b26' } },
+      crosshair: { mode: LightweightCharts.CrosshairMode.Normal },
+      rightPriceScale: { borderColor: '#252d3d' },
+      timeScale: { borderColor: '#252d3d', timeVisible: true, secondsVisible: false }
+    });
+
+    candleSeries = chart.addCandlestickSeries({
+      upColor: '#00c853', downColor: '#ff3d57',
+      borderUpColor: '#00c853', borderDownColor: '#ff3d57',
+      wickUpColor: '#00c853', wickDownColor: '#ff3d57'
+    });
+
+    emaSeries = chart.addLineSeries({
+      color: '#ffd600', lineWidth: 2, title: '5 EMA'
+    });
+
+    window.addEventListener('resize', () => {
+      if (!isTVMode) chart.applyOptions({ width: chartEl.clientWidth });
+    });
+  }
+
+  // Calculate 5 EMA
+  function calculateEMA(data, period = 5) {
+    const k = 2 / (period + 1);
+    let emaArray = [];
+    let ema = data[0].close;
+    for (let i = 0; i < data.length; i++) {
+      ema = i === 0 ? data[i].close : data[i].close * k + ema * (1 - k);
+      emaArray.push({ time: data[i].time, value: ema });
+    }
+    return emaArray;
+  }
+
+  function clearPriceLines() {
+    priceLines.forEach(line => candleSeries.removePriceLine(line));
+    priceLines = [];
+  }
+
+  function addLevelLine(price, color, title, style = LightweightCharts.LineStyle.Solid) {
+    const line = candleSeries.createPriceLine({
+      price: price,
+      color: color,
+      lineWidth: 2,
+      lineStyle: style,
+      axisLabelVisible: true,
+      title: title,
+    });
+    priceLines.push(line);
+  }
+
+  // Pure Subasish Pani 5 EMA Core Analyzer (Video 1 & Video 2 Rules)
+  function analyze5EMA(candleList, interval, assetKey) {
+    if (!candleList || candleList.length < 25) return null;
+    const cfg = ASSETS[assetKey];
+    const emaData = calculateEMA(candleList, 5);
+    const markers = [];
+    let activeAlert = null;
+    let alreadyTriggeredAt = -1;
+
+    // Loop over closed candles (excluding currently forming live candle)
+    for (let i = 10; i < candleList.length - 1; i++) {
+      const c = candleList[i];
+      const e = emaData[i].value;
+
+      if (interval === '5m') {
+        // SELL Setup: Entire candle (body + lower wick) strictly above 5 EMA
+        if (c.low > e && c.close > e) {
+          activeAlert = { index: i, candle: c, ema: e, side: 'SELL' };
+          alreadyTriggeredAt = -1;
+          markers.push({
+            time: c.time, position: 'aboveBar', color: '#ff3d57',
+            shape: 'arrowDown', text: 'Alert'
+          });
+        } else if (activeAlert) {
+          if (c.low <= activeAlert.candle.low) {
+            if (alreadyTriggeredAt === -1) alreadyTriggeredAt = i;
+            // Expire old triggered trade after 3 closed candles
+            if (i < candleList.length - 3) {
+              activeAlert = null;
+              alreadyTriggeredAt = -1;
+            }
+          } else if (i - activeAlert.index > 5) {
+            activeAlert = null;
+          }
+        }
+      } else {
+        // BUY Setup (15m): Entire candle (body + upper wick) strictly below 5 EMA
+        if (c.high < e && c.close < e) {
+          activeAlert = { index: i, candle: c, ema: e, side: 'BUY' };
+          alreadyTriggeredAt = -1;
+          markers.push({
+            time: c.time, position: 'belowBar', color: '#00c853',
+            shape: 'arrowUp', text: 'Alert'
+          });
+        } else if (activeAlert) {
+          if (c.high >= activeAlert.candle.high) {
+            if (alreadyTriggeredAt === -1) alreadyTriggeredAt = i;
+            if (i < candleList.length - 3) {
+              activeAlert = null;
+              alreadyTriggeredAt = -1;
+            }
+          } else if (i - activeAlert.index > 5) {
+            activeAlert = null;
+          }
+        }
+      }
+    }
+
+    const latestEMA = emaData[emaData.length - 1].value;
+    const currentCandle = candleList[candleList.length - 1];
+
+    if (!activeAlert) {
+      return { emaData, latestEMA, markers, activeAlert: null };
+    }
+
+    // Video 2 High Conviction Check: Gap / FVG + Range Shift (Structure Break)
+    const idx = activeAlert.index;
+    let hasGap = false;
+    let hasRangeShift = false;
+
+    if (idx >= 12) {
+      // Check FVG/Gap near alert candle
+      for (let j = Math.max(2, idx - 6); j <= idx; j++) {
+        if (activeAlert.side === 'SELL' && candleList[j].low > candleList[j - 2].high) hasGap = true;
+        if (activeAlert.side === 'BUY' && candleList[j].high < candleList[j - 2].low) hasGap = true;
+      }
+
+      // Check Range Shift: Breakdown below prior swing low (Sell) or Breakout above prior swing high (Buy)
+      const olderSlice = candleList.slice(idx - 12, idx - 5);
+      const recentSlice = candleList.slice(idx - 5, idx);
+      const olderLow = Math.min(...olderSlice.map(x => x.low));
+      const olderHigh = Math.max(...olderSlice.map(x => x.high));
+      const recentLow = Math.min(...recentSlice.map(x => x.low));
+      const recentHigh = Math.max(...recentSlice.map(x => x.high));
+
+      if (activeAlert.side === 'SELL' && recentLow < olderLow) hasRangeShift = true;
+      if (activeAlert.side === 'BUY' && recentHigh > olderHigh) hasRangeShift = true;
+    }
+
+    const isHighConviction = hasGap || hasRangeShift;
+    const ac = activeAlert.candle;
+    let entry, sl, tp1, tp2, triggered = false;
+
+    if (activeAlert.side === 'SELL') {
+      entry = ac.low;
+      const risk = Math.max(ac.high - entry, cfg.minRisk5m);
+      sl = entry + risk;
+      tp1 = entry - (risk * 1.5);
+      tp2 = entry - (risk * 3.0);
+      triggered = alreadyTriggeredAt !== -1 || currentCandle.low <= entry;
+    } else {
+      entry = ac.high;
+      const risk = Math.max(entry - ac.low, cfg.minRisk15m);
+      sl = entry - risk;
+      tp1 = entry + (risk * 1.5);
+      tp2 = entry + (risk * 3.0);
+      triggered = alreadyTriggeredAt !== -1 || currentCandle.high >= entry;
+    }
+
+    return {
+      emaData, latestEMA, markers, activeAlert,
+      hasGap, hasRangeShift, isHighConviction,
+      entry, sl, tp1, tp2, triggered
+    };
+  }
+
+  // Update UI from Evaluation
+  function evaluate5EMAStrategy() {
+    const res = analyze5EMA(candles, currentInterval, currentAsset);
+    if (!res) return;
+
+    emaSeries.setData(res.emaData);
+    document.getElementById('ema-val').innerText = `5 EMA: $${fmt(res.latestEMA)}`;
+    candleSeries.setMarkers(res.markers);
+    clearPriceLines();
+
+    const badgeEl = document.getElementById('setup-badge');
+    const descEl = document.getElementById('setup-desc');
+    const gridEl = document.getElementById('levels-grid');
+    const convBox = document.getElementById('conviction-box');
+
+    if (!res.activeAlert) {
+      badgeEl.className = 'badge badge-wait';
+      badgeEl.innerText = 'NO SETUP';
+      descEl.innerText = currentInterval === '5m'
+        ? '৫ মিনিট চার্টে কোনো ক্যান্ডেল এখনো ৫ ইএমএ-র সম্পূর্ণ উপরে ক্লোজ দেয়নি।'
+        : '১৫ মিনিট চার্টে কোনো ক্যান্ডেল এখনো ৫ ইএমএ-র সম্পূর্ণ নিচে ক্লোজ দেয়নি।';
+      gridEl.style.display = 'none';
+      convBox.innerHTML = '';
+      return;
+    }
+
+    const reasonText = res.hasGap && res.hasRangeShift ? 'Gap + Range Shift'
+      : res.hasGap ? 'Gap/FVG' : 'Range Shift';
+
+    convBox.innerHTML = res.isHighConviction
+      ? `<span class="badge badge-high">🔥 HIGH CONVICTION (${reasonText} — Full Lot)</span>`
+      : `<span class="badge badge-wait">⚖️ STANDARD SETUP (Reduced Lot Recommended)</span>`;
+
+    addLevelLine(res.entry, '#2979ff', 'ENTRY', LightweightCharts.LineStyle.Dashed);
+    addLevelLine(res.sl, '#ff3d57', 'SL', LightweightCharts.LineStyle.Solid);
+    addLevelLine(res.tp1, '#69f0ae', 'TP1 (1:1.5)', LightweightCharts.LineStyle.Dotted);
+    addLevelLine(res.tp2, '#00e676', 'TP2 (1:3)', LightweightCharts.LineStyle.Solid);
+
+    gridEl.style.display = 'grid';
+    document.getElementById('lvl-entry').innerText = `$${fmt(res.entry)}`;
+    document.getElementById('lvl-sl').innerText = `$${fmt(res.sl)}`;
+    document.getElementById('lvl-tp1').innerText = `$${fmt(res.tp1)}`;
+    document.getElementById('lvl-tp2').innerText = `$${fmt(res.tp2)}`;
+
+    if (res.triggered) {
+      badgeEl.className = res.activeAlert.side === 'SELL' ? 'badge badge-sell' : 'badge badge-buy';
+      badgeEl.innerText = `🚨 ${res.activeAlert.side} TRIGGERED!`;
+      descEl.innerHTML = `<b>অ্যালার্ট ক্যান্ডেল ব্রেক করেছে!</b> এখন <b>${res.activeAlert.side}</b> এন্ট্রি অ্যাক্টিভ।`;
+
+      const uniqueKey = `${currentAsset}_${currentInterval}_${res.activeAlert.side}_${res.activeAlert.candle.time}`;
+      if (!sentAlerts.has(uniqueKey)) {
+        sentAlerts.add(uniqueKey);
+        triggerNotification(currentAsset, currentInterval, res.activeAlert.side, res.entry, res.sl, res.tp1, res.tp2, res.isHighConviction);
+      }
+    } else {
+      badgeEl.className = 'badge badge-wait';
+      badgeEl.innerText = `⏳ ALERT READY (${res.activeAlert.side})`;
+      descEl.innerHTML = `অ্যালার্ট ক্যান্ডেল তৈরি হয়েছে। প্রাইস <b>$${fmt(res.entry)}</b> ব্রেক করলেই ট্রেড অ্যাক্টিভ হবে।`;
+    }
+  }
+
+  // Fetch Historical Candles & Live WebSocket
+  async function loadData(interval) {
+    if (ws) {
+      ws.onclose = null;
+      ws.close();
+      ws = null;
+    }
+    const cfg = ASSETS[currentAsset];
+    document.getElementById('chart-legend').innerText = `${cfg.name} (${cfg.binanceSymbol}) • ${interval} • 5 EMA (Yellow)`;
+
+    try {
+      const res = await fetch(`https://data-api.binance.vision/api/v3/klines?symbol=${cfg.binanceSymbol}&interval=${interval}&limit=100`);
+      const raw = await res.json();
+      candles = raw.map(d => ({
+        time: Math.floor(d[0] / 1000) + 19800, // IST offset
+        open: parseFloat(d[1]),
+        high: parseFloat(d[2]),
+        low: parseFloat(d[3]),
+        close: parseFloat(d[4])
+      }));
+
+      candleSeries.setData(candles);
+      if (candles.length > 0) {
+        document.getElementById('live-price').innerText = `$${fmt(candles[candles.length - 1].close)}`;
+      }
+      evaluate5EMAStrategy();
+
+      const streamSym = cfg.binanceSymbol.toLowerCase();
+      ws = new WebSocket(`wss://stream.binance.com:9443/ws/${streamSym}@kline_${interval}`);
+      ws.onmessage = (event) => {
+        const msg = JSON.parse(event.data);
+        const k = msg.k;
+        const liveCandle = {
+          time: Math.floor(k.t / 1000) + 19800,
+          open: parseFloat(k.o),
+          high: parseFloat(k.h),
+          low: parseFloat(k.l),
+          close: parseFloat(k.c)
+        };
+
+        document.getElementById('live-price').innerText = `$${fmt(liveCandle.close)}`;
+        if (candles[candles.length - 1].time === liveCandle.time) {
+          candles[candles.length - 1] = liveCandle;
+        } else {
+          candles.push(liveCandle);
+        }
+        candleSeries.update(liveCandle);
+        evaluate5EMAStrategy();
+      };
+    } catch (err) {
+      console.error('Data load error:', err);
+      document.getElementById('live-price').innerText = 'Retry...';
+    }
+  }
+
+  // Background Watcher for the Opposite Timeframe (so you don't miss 15m while watching 5m)
+  async function backgroundScanOppositeTF() {
+    const oppTF = currentInterval === '5m' ? '15m' : '5m';
+    const cfg = ASSETS[currentAsset];
+    try {
+      const res = await fetch(`https://data-api.binance.vision/api/v3/klines?symbol=${cfg.binanceSymbol}&interval=${oppTF}&limit=60`);
+      const raw = await res.json();
+      const list = raw.map(d => ({
+        time: Math.floor(d[0] / 1000) + 19800,
+        open: parseFloat(d[1]),
+        high: parseFloat(d[2]),
+        low: parseFloat(d[3]),
+        close: parseFloat(d[4])
+      }));
+      const analysis = analyze5EMA(list, oppTF, currentAsset);
+      if (analysis && analysis.activeAlert && analysis.triggered) {
+        const uniqueKey = `${currentAsset}_${oppTF}_${analysis.activeAlert.side}_${analysis.activeAlert.candle.time}`;
+        if (!sentAlerts.has(uniqueKey)) {
+          sentAlerts.add(uniqueKey);
+          triggerNotification(currentAsset, oppTF, analysis.activeAlert.side, analysis.entry, analysis.sl, analysis.tp1, analysis.tp2, analysis.isHighConviction);
+        }
+      }
+      const now = new Date().toLocaleTimeString('en-IN', { hour: '2-digit', minute: '2-digit' });
+      document.getElementById('last-sync').innerText = `Synced ${now}`;
+    } catch (e) {}
+  }
+
+  function switchAsset(asset) {
+    currentAsset = asset;
+    document.getElementById('asset-gold').className = asset === 'GOLD' ? 'asset-btn active-gold' : 'asset-btn';
+    document.getElementById('asset-btc').className = asset === 'BTC' ? 'asset-btn active-btc' : 'asset-btn';
+    document.getElementById('header-title').innerText = `${ASSETS[asset].name} • 5 EMA Pro`;
+    loadData(currentInterval);
+    if (isTVMode) renderTVChart();
+  }
+
+  function switchMode(tf) {
+    currentInterval = tf;
+    document.getElementById('btn-5m').className = tf === '5m' ? 'btn active-sell' : 'btn';
+    document.getElementById('btn-15m').className = tf === '15m' ? 'btn active-buy' : 'btn';
+    document.getElementById('tf-subtitle').innerText = tf === '5m'
+      ? '5m Short Mode (Subasish Pani Rules)'
+      : '15m Long Mode (Subasish Pani Rules)';
+    loadData(tf);
+    if (isTVMode) renderTVChart();
+  }
+
+  function toggleTVChart() {
+    isTVMode = !isTVMode;
+    document.getElementById('btn-tv').className = isTVMode ? 'btn active-tv' : 'btn';
+    document.getElementById('chart-wrapper').style.display = isTVMode ? 'none' : 'block';
+    document.getElementById('tv-wrapper').style.display = isTVMode ? 'block' : 'none';
+    if (isTVMode) {
+      renderTVChart();
+    } else {
+      chart.applyOptions({ width: document.getElementById('chart').clientWidth });
+    }
+  }
+
+  function renderTVChart() {
+    const container = document.getElementById('tv-chart');
+    container.innerHTML = '';
+    if (typeof TradingView === 'undefined') {
+      container.innerHTML = '<div style="padding:20px;color:#8b949e;text-align:center;">TradingView লোড হচ্ছে না, ইন্টারনেট চেক করুন।</div>';
+      return;
+    }
+    new TradingView.widget({
+      autosize: true,
+      symbol: ASSETS[currentAsset].tvSymbol,
+      interval: currentInterval === '5m' ? '5' : '15',
+      timezone: 'Asia/Kolkata',
+      theme: 'dark',
+      style: '1',
+      locale: 'en',
+      backgroundColor: '#0b0e14',
+      gridColor: '#161b26',
+      hide_top_toolbar: false,
+      hide_legend: false,
+      allow_symbol_change: false,
+      studies: ['MAExp@tv-basicstudies'],
+      container_id: 'tv-chart'
+    });
+  }
+
+  // Sound Alert
+  function playAlarm() {
+    try {
+      const ctx = new (window.AudioContext || window.webkitAudioContext)();
+      const osc = ctx.createOscillator();
+      const gain = ctx.createGain();
+      osc.type = 'triangle';
+      osc.frequency.setValueAtTime(880, ctx.currentTime);
+      osc.connect(gain);
+      gain.connect(ctx.destination);
+      osc.start();
+      osc.stop(ctx.currentTime + 0.45);
+    } catch (e) {}
+  }
+
+  // Telegram Sender
+  async function sendTelegramMessage(text) {
+    const token = (localStorage.getItem(STORAGE_TOKEN_KEY) || '').trim();
+    const chatId = (localStorage.getItem(STORAGE_CHATID_KEY) || '').trim();
+
+    if (!token || !chatId) {
+      return { ok: false, error: 'Bot Token বা Chat ID সেভ করা নেই!' };
+    }
+
+    const controller = new AbortController();
+    const timeoutId = setTimeout(() => controller.abort(), 10000);
+
+    try {
+      const params = new URLSearchParams({ chat_id: chatId, text: text });
+      const res = await fetch(`https://api.telegram.org/bot${token}/sendMessage`, {
+        method: 'POST',
+        body: params,
+        signal: controller.signal
+      });
+      clearTimeout(timeoutId);
+      const data = await res.json();
+      return data.ok ? { ok: true } : { ok: false, error: data.description || 'Telegram API error' };
+    } catch (err) {
+      clearTimeout(timeoutId);
+      if (err.name === 'AbortError') {
+        return { ok: false, error: 'Timeout! api.telegram.org থেকে রেসপন্স আসেনি।' };
+      }
+      return { ok: false, error: err.message || 'Network error' };
+    }
+  }
+
+  async function triggerNotification(assetKey, tf, side, entry, sl, tp1, tp2, isHigh) {
+    playAlarm();
+    const d = ASSETS[assetKey].decimals;
+    const convLabel = isHigh ? '🔥 HIGH CONVICTION (Full Lot)' : '⚖️ STANDARD (Reduced Lot)';
+    const msg =
+      `🚨 5 EMA ${side} ALERT (${ASSETS[assetKey].name})\n` +
+      `⏱ Timeframe: ${tf}\n` +
+      `🎯 Setup: ${convLabel}\n\n` +
+      `📌 Entry: $${entry.toFixed(d)}\n` +
+      `🛑 Stop Loss: $${sl.toFixed(d)}\n` +
+      `✅ TP 1 (1:1.5): $${tp1.toFixed(d)}\n` +
+      `🚀 TP 2 (1:3): $${tp2.toFixed(d)}\n\n` +
+      `⚠️ Rule: Max 2 SL per day!`;
+    await sendTelegramMessage(msg);
+  }
+
+  async function testAlert() {
+    playAlarm();
+    const res = await sendTelegramMessage(`✅ 5 EMA Pro Test Alert!\nAsset: ${ASSETS[currentAsset].name}\nটেলিগ্রাম অ্যালার্ট ঠিকঠাক কাজ করছে।`);
+    if (res.ok) {
+      alert('✅ টেলিগ্রামে টেস্ট মেসেজ পাঠানো হয়েছে!');
+    } else {
+      alert('❌ অ্যালার্ট ব্যর্থ: ' + res.error);
+    }
+  }
+
+  // Daily SL Guard (Auto resets next day)
+  function getTodayStr() {
+    return new Date().toISOString().slice(0, 10);
+  }
+
+  function loadSLState() {
+    const raw = localStorage.getItem(STORAGE_SL_KEY);
+    let state = { date: getTodayStr(), count: 0 };
+    if (raw) {
+      try {
+        const parsed = JSON.parse(raw);
+        if (parsed.date === getTodayStr()) state = parsed;
+      } catch (e) {}
+    }
+    localStorage.setItem(STORAGE_SL_KEY, JSON.stringify(state));
+    renderSLState(state.count);
+    return state;
+  }
+
+  function renderSLState(count) {
+    document.getElementById('dot-1').className = count >= 1 ? 'sl-dot hit' : 'sl-dot';
+    document.getElementById('dot-2').className = count >= 2 ? 'sl-dot hit' : 'sl-dot';
+    const statusEl = document.getElementById('sl-status-text');
+    if (count >= 2) {
+      statusEl.innerText = `আজকের SL হিট: ${count} / 2 (⛔ আজ আর ট্রেড নয়!)`;
+      statusEl.style.color = '#ff3d57';
+    } else {
+      statusEl.innerText = `আজকের SL হিট: ${count} / 2 (ট্রেডিং চালু আছে)`;
+      statusEl.style.color = '#8b949e';
+    }
+  }
+
+  function recordSL() {
+    const state = loadSLState();
+    if (state.count < 2) state.count += 1;
+    localStorage.setItem(STORAGE_SL_KEY, JSON.stringify(state));
+    renderSLState(state.count);
+  }
+
+  function resetSL() {
+    const state = { date: getTodayStr(), count: 0 };
+    localStorage.setItem(STORAGE_SL_KEY, JSON.stringify(state));
+    renderSLState(0);
+  }
+
+  // Modal Controls
+  function openSettings() {
+    document.getElementById('tg-token').value = localStorage.getItem(STORAGE_TOKEN_KEY) || '';
+    document.getElementById('tg-chatid').value = localStorage.getItem(STORAGE_CHATID_KEY) || '';
+    document.getElementById('settings-modal').classList.add('open');
+  }
+
+  function closeSettings() {
+    document.getElementById('settings-modal').classList.remove('open');
+  }
+
+  function saveSettings() {
+    const token = document.getElementById('tg-token').value.trim();
+    const chatId = document.getElementById('tg-chatid').value.trim();
+    localStorage.setItem(STORAGE_TOKEN_KEY, token);
+    localStorage.setItem(STORAGE_CHATID_KEY, chatId);
+    closeSettings();
+    alert('✅ টেলিগ্রাম সেটিংস সফলভাবে সেভ হয়েছে! এখন Test বাটনে ক্লিক করে পরীক্ষা করুন।');
+  }
+
+  // App Start
+  window.addEventListener('DOMContentLoaded', () => {
+    initChart();
+    loadSLState();
+    loadData('5m');
+    setInterval(backgroundScanOppositeTF, 60000); // Check opposite TF every 1 min
+  });
+</script>
+</body>
+</html>
